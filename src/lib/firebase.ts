@@ -119,6 +119,27 @@ export async function testConnection(): Promise<void> {
 // Run startup connectivity probe
 void testConnection();
 
+export async function getCurrentIdToken(forceRefresh = false): Promise<string> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Sign in before making authenticated API requests.');
+  }
+  return user.getIdToken(forceRefresh);
+}
+
+export async function authenticatedFetch(
+  input: string,
+  init: RequestInit = {}
+): Promise<Response> {
+  const idToken = await getCurrentIdToken(false);
+  const headers = new Headers(init.headers || {});
+  headers.set('Authorization', `Bearer ${idToken}`);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return fetch(input, { ...init, headers });
+}
+
 // ---------- Auth Actions ----------
 export async function loginWithGoogle(): Promise<User> {
   const cred = await signInWithPopup(auth, googleProvider);

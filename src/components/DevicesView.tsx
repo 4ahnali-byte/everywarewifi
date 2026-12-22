@@ -23,6 +23,7 @@ import {
 import { generateWireGuardKeyPairOnDevice } from '../lib/crypto';
 import {
   addClientDevice,
+  authenticatedFetch,
   deleteClientDevice,
   formatFirestoreTime,
   revokeClientDevice,
@@ -147,9 +148,8 @@ export function DevicesView({
     if (!primaryRouter) return;
     setError('');
     try {
-      const res = await fetch('/api/configurations/template', {
+      const res = await authenticatedFetch('/api/configurations/template', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           assignedTunnelIp: device.assignedTunnelIp,
           dnsPreset: profile?.dnsPreset || 'home_router',

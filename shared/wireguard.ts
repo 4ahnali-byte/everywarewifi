@@ -271,3 +271,228 @@ export function allocateNextTunnelIp(existingIps: string[]): string {
   }
   return '10.66.66.254';
 }
+
+// ---------- WireGuard Config Parser & Validator ----------
+export interface ParsedWireGuardConfig {
+  valid: boolean;
+  errors: string[];
+  interfaceSection: {
+    hasPrivateKeyPlaceholderOrKey: boolean;
+    addresses: string[];
+    dns: string[];
+    mtu: number | null;
+  };
+  peerSection: {
+    publicKey: string;
+    allowedIps: string[];
+    endpointHost: string;
+    endpointPort: number | null;
+    persistentKeepalive: number | null;
+  };
+}
+
+export function validateEndpointHostPort(endpoint: string): {
+  valid: boolean;
+  host: string;
+  port: number | null;
+  isIpv6: boolean;
+} {
+  const trimmed = endpoint.trim();
+  if (!trimmed) return { valid: false, host: '', port: null, isIpv6: false };
+
+  let host = '';
+  let portStr = '';
+  let isIpv6 = false;
+
+  if (trimmed.startsWith('[')) {
+    const match = trimmed.match(/^\[([a-fA-F0-9:]+)\]:(\d{1,5})$/);
+    if (!match) return { valid: false, host: '', port: null, isIpv6: true };
+    host = match[1];
+    portStr = match[2];
+    isIpv6 = true;
+  } else {
+    const lastColon = trimmed.lastIndexOf(':');
+    if (lastColon <= 0) return { valid: false, host: '', port: null, isIpv6: false };
+    host = trimmed.slice(0, lastColon);
+    portStr = trimmed.slice(lastColon + 1);
+  }
+
+  if (!/^\d{1,5}$/.test(portStr)) return { valid: false, host: '', port: null, isIpv6 };
+  const port = Number(portStr);
+  if (port < 1 || port > 65535) return { valid: false, host: '', port: null, isIpv6 };
+  if (host.includes(' ') || host.includes('/') || host.length > 120) {
+    return { valid: false, host: '', port: null, isIpv6 };
+  }
+
+  return { valid: true, host, port, isIpv6 };
+}
+
+function isValidCidr(cidr: string): boolean {
+  const trimmed = cidr.trim();
+  if (!trimmed.includes('/')) return false;
+  const [ip, prefixStr] = trimmed.split('/');
+  if (!/^\d{1,3}$/.test(prefixStr)) return false;
+  const prefix = Number(prefixStr);
+
+  if (ip.includes(':')) {
+    return prefix >= 0 && prefix <= 128 && /^[a-fA-F0-9:]+$/.test(ip);
+  }
+
+  const parts = ip.split('.');
+  if (parts.length !== 4) return false;
+  if (parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return false;
+  return prefix >= 0 && prefix <= 32;
+}
+
+export function parseWireGuardConfig(configText: string): ParsedWireGuardConfig {
+  const errors: string[] = [];
+  const interfaceSection = {
+    hasPrivateKeyPlaceholderOrKey: false,
+    addresses: [] as string[],
+    dns: [] as string[],
+    mtu: null as number | null,
+  };
+  const peerSection = {
+    publicKey: '',
+    allowedIps: [] as string[],
+    endpointHost: '',
+    endpointPort: null as number | null,
+    persistentKeepalive: null as number | null,
+  };
+
+  let section: 'none' | 'interface' | 'peer' = 'none';
+  let sawInterface = false;
+  let sawPeer = false;
+
+  for (const rawLine of configText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (line === '[Interface]') {
+      section = 'interface';
+      sawInterface = true;
+      continue;
+    }
+    if (line === '[Peer]') {
+      section = 'peer';
+      sawPeer = true;
+      continue;
+    }
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) {
+      errors.push(`Malformed line: "${line.slice(0, 48)}"`);
+      continue;
+    }
+    const key = line.slice(0, eqIdx).trim();
+    const val = line.slice(eqIdx + 1).trim();
+
+    if (section === 'interface') {
+      if (key === 'PrivateKey') {
+        interfaceSection.hasPrivateKeyPlaceholderOrKey = Boolean(val);
+      } else if (key === 'Address') {
+        const list = val.split(',').map((s) => s.trim()).filter(Boolean);
+        interfaceSection.addresses.push(...list);
+      } else if (key === 'DNS') {
+        interfaceSection.dns.push(...val.split(',').map((s) => s.trim()).filter(Boolean));
+      } else if (key === 'MTU') {
+        const mtu = Number(val);
+        if (!Number.isInteger(mtu) || mtu < 1280 || mtu > 1500) {
+          errors.push('MTU must be an integer between 1280 and 1500.');
+        } else {
+          interfaceSection.mtu = mtu;
+        }
+      }
+    } else if (section === 'peer') {
+      if (key === 'PublicKey') {
+        peerSection.publicKey = val;
+      } else if (key === 'AllowedIPs') {
+        peerSection.allowedIps.push(...val.split(',').map((s) => s.trim()).filter(Boolean));
+      } else if (key === 'Endpoint') {
+        const parsedEp = validateEndpointHostPort(val);
+        if (!parsedEp.valid) {
+          errors.push('Invalid WireGuard Endpoint format. Expected host:port or [ipv6]:port.');
+        } else {
+          peerSection.endpointHost = parsedEp.host;
+          peerSection.endpointPort = parsedEp.port;
+        }
+      } else if (key === 'PersistentKeepalive') {
+        const ka = Number(val);
+        if (!Number.isInteger(ka) || ka < 0 || ka > 65535) {
+          errors.push('PersistentKeepalive must be an integer between 0 and 65535.');
+        } else {
+          peerSection.persistentKeepalive = ka;
+        }
+      }
+    } else {
+      errors.push(`Key "${key}" found outside [Interface] or [Peer] section.`);
+    }
+  }
+
+  if (!sawInterface) errors.push('Missing [Interface] section.');
+  if (!sawPeer) errors.push('Missing [Peer] section.');
+  if (!interfaceSection.hasPrivateKeyPlaceholderOrKey) {
+    errors.push('Missing PrivateKey entry in [Interface].');
+  }
+  if (interfaceSection.addresses.length === 0 || !interfaceSection.addresses.every(isValidCidr)) {
+    errors.push('Interface Address must include at least one valid IPv4/IPv6 CIDR.');
+  }
+  if (!isValidWireGuardPublicKey(peerSection.publicKey)) {
+    errors.push('Peer PublicKey must be a valid 44-character base64 Curve25519 key.');
+  }
+  if (peerSection.allowedIps.length === 0 || !peerSection.allowedIps.every(isValidCidr)) {
+    errors.push('Peer AllowedIPs must contain valid IPv4/IPv6 CIDRs.');
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    interfaceSection,
+    peerSection,
+  };
+}
+
+// ---------- Tunnel State Machine ----------
+export type TunnelStateValue =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'error';
+
+const ALLOWED_TUNNEL_TRANSITIONS: Record<TunnelStateValue, TunnelStateValue[]> = {
+  disconnected: ['connecting', 'error'],
+  connecting: ['connected', 'error', 'disconnected'],
+  connected: ['reconnecting', 'disconnected', 'error'],
+  reconnecting: ['connected', 'error', 'disconnected'],
+  error: ['disconnected', 'connecting'],
+};
+
+export function canTransitionTunnelState(
+  from: TunnelStateValue,
+  to: TunnelStateValue
+): boolean {
+  if (from === to) return true;
+  return ALLOWED_TUNNEL_TRANSITIONS[from].includes(to);
+}
+
+// ---------- Pairing Token Verification Logic ----------
+export function evaluatePairingTokenState(params: {
+  status: 'active' | 'consumed' | 'expired' | 'revoked';
+  expiresAtMs: number;
+  nowMs: number;
+  hashMatches: boolean;
+}): { allowed: boolean; reason: string } {
+  if (params.status === 'consumed') {
+    return { allowed: false, reason: 'Pairing token has already been used and cannot be reused.' };
+  }
+  if (params.status === 'revoked') {
+    return { allowed: false, reason: 'Pairing token was revoked by the gateway owner.' };
+  }
+  if (params.status === 'expired' || params.nowMs >= params.expiresAtMs) {
+    return { allowed: false, reason: 'Pairing token has expired. Generate a new pairing QR code.' };
+  }
+  if (!params.hashMatches) {
+    return { allowed: false, reason: 'Pairing token signature mismatch.' };
+  }
+  return { allowed: true, reason: 'Valid single-use pairing token.' };
+}
+

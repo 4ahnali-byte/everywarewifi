@@ -12,6 +12,6 @@
     "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true
   },
-  "include": ["server.ts", "shared/**/*.ts"],
-  "exclude": ["node_modules", "dist", "src", "workers"]
+  "include": ["server.ts", "server/**/*.ts", "shared/**/*.ts"],
+  "exclude": ["node_modules", "dist", "src", "workers", "tests", "clients"]
 }

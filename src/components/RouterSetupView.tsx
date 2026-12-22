@@ -27,6 +27,7 @@ import {
   resolveDnsAddress,
 } from '../../shared/wireguard';
 import {
+  authenticatedFetch,
   removeHomeRouter,
   saveHomeRouter,
   savePairingTokenHash,
@@ -102,6 +103,7 @@ export function RouterSetupView({
     expiresAtIso: string;
     payloadJson: string;
   } | null>(null);
+  const [endpointCheckMsg, setEndpointCheckMsg] = useState('');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -115,7 +117,8 @@ export function RouterSetupView({
   }, [existing, savedRouterId]);
 
   const shellCommand = [
-    '# WiFi Everywhere — run manually ONLY after reviewing:',
+    '# WiFi Everywhere — dry-run first (no router changes until --apply + APPROVE):',
+    'sh gateway/openwrt/setup-wireguard-gateway.sh',
     gatewayType === 'openwrt_router'
       ? 'opkg update && opkg install wireguard-tools luci-proto-wireguard'
       : 'sudo apt-get update && sudo apt-get install -y wireguard qrencode iptables',
@@ -132,9 +135,8 @@ export function RouterSetupView({
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/routers/compatibility', {
+      const res = await authenticatedFetch('/api/routers/compatibility', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           vendor,
           model,
@@ -154,6 +156,29 @@ export function RouterSetupView({
       }
       setCompatResult(json as RouterCompatibilityResult);
       setNotice('Compatibility assessment completed. Review checks below.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleEndpointCheck() {
+    setError('');
+    setEndpointCheckMsg('');
+    if (!endpointHost.trim()) {
+      setError('Enter a home DDNS hostname or public IPv4 address in Step 3 first.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await authenticatedFetch('/api/routers/endpoint-check', {
+        method: 'POST',
+        body: JSON.stringify({ endpoint: `${endpointHost.trim()}:${listenPort}` }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Endpoint check failed.');
+      setEndpointCheckMsg(json.detail || 'Endpoint syntax verified.');
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -224,10 +249,10 @@ export function RouterSetupView({
 
     setBusy(true);
     try {
-      const res = await fetch('/api/pairing/create', {
+      const res = await authenticatedFetch('/api/pairing/create', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          ownerUserId: userId,
           routerId,
           routerName: name.trim() || 'Home Fiber Gateway',
           deviceName: pairingDeviceName.trim() || 'My Phone',
@@ -833,11 +858,31 @@ export function RouterSetupView({
             <div className="p-4 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-[#B45309] shrink-0 mt-0.5" />
               <p className="text-xs text-[#92400E] leading-relaxed">
-                This console never simulates a successful handshake. Switch your phone off home
-                WiFi onto mobile data, activate the WireGuard peer, and verify the latest handshake
-                on your gateway using <span className="font-mono">wg show</span>.
+                This console never simulates a successful handshake. WireGuard ignores
+                unauthenticated UDP probes, so run the DNS/CGNAT check below, then switch your
+                Android device to mobile data and confirm an authenticated handshake via{' '}
+                <span className="font-mono">wg show</span>.
               </p>
             </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleEndpointCheck()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#1D63ED] hover:bg-[#1249BD] text-white text-sm font-semibold rounded-lg disabled:opacity-50"
+              >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                Check Endpoint DNS & CGNAT
+              </button>
+              <span className="text-xs font-mono text-[#5A7496]">
+                {endpointHost ? `${endpointHost}:${listenPort}` : 'No endpoint set yet'}
+              </span>
+            </div>
+            {endpointCheckMsg && (
+              <div className="p-3.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E40AF] leading-relaxed">
+                {endpointCheckMsg}
+              </div>
+            )}
           </div>
         )}
 
