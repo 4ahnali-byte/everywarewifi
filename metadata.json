@@ -1,0 +1,6 @@
+{
+  "name": "WiFi Everywhere",
+  "description": "Your Home Internet, Everywhere. A secure personal home broadband VPN control plane with WireGuard integration, router compatibility verification, device management, and cross-platform native client architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

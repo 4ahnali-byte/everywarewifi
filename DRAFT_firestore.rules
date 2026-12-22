@@ -1,0 +1,360 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Security Primitives ----------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function routerExists(userId, routerId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/routers/$(routerId));
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId
+        && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.plan in ['personal_free', 'home_plus']
+        && data.autoConnect is bool
+        && data.killSwitch is bool
+        && data.dnsPreset in ['home_router', 'cloudflare', 'quad9', 'custom']
+        && data.customDns is string && data.customDns.size() <= 64
+        && data.tunnelMode in ['full_tunnel', 'split_tunnel']
+        && data.reconnectIntervalSec is int && data.reconnectIntervalSec >= 5 && data.reconnectIntervalSec <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHomeRouter(data, userId, routerId) {
+      return data.id == routerId
+        && data.userId == userId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.vendor is string && data.vendor.size() >= 1 && data.vendor.size() <= 60
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 80
+        && data.firmware is string && data.firmware.size() >= 1 && data.firmware.size() <= 80
+        && data.firmwareCompatible is bool
+        && data.cpuArch in ['arm64', 'armv7', 'x86_64', 'mipsel', 'mips', 'unknown']
+        && data.ramMb is int && data.ramMb >= 0 && data.ramMb <= 1048576
+        && data.supportsWireGuard is bool
+        && data.supportsFirewall is bool
+        && data.supportsPortForward is bool
+        && data.cgnatStatus in ['public_ip', 'cgnat_detected', 'private_ip', 'unknown']
+        && data.natTraversalMode in ['direct', 'relay_required', 'unverified']
+        && data.gatewayType in ['openwrt_router', 'dedicated_linux_gateway']
+        && data.wireGuardPublicKey is string && (data.wireGuardPublicKey.size() == 0 || (data.wireGuardPublicKey.size() == 44 && data.wireGuardPublicKey.matches('^[A-Za-z0-9+/]{43}=$')))
+        && data.listenPort is int && data.listenPort >= 1 && data.listenPort <= 65535
+        && data.endpointHost is string && data.endpointHost.size() <= 120
+        && data.setupStatus in ['draft', 'compatibility_checked', 'configured', 'pairing_ready', 'verified']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientDevice(data, userId, deviceId) {
+      return data.id == deviceId
+        && data.userId == userId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.routerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.platform in ['android', 'ios', 'windows']
+        && data.publicKey is string && data.publicKey.size() == 44 && data.publicKey.matches('^[A-Za-z0-9+/]{43}=$')
+        && data.assignedTunnelIp is string && data.assignedTunnelIp.size() >= 7 && data.assignedTunnelIp.size() <= 20
+        && data.status in ['pending', 'active', 'revoked']
+        && data.lastActiveAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPairingToken(data, userId, tokenId) {
+      return data.id == tokenId
+        && data.userId == userId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.routerId)
+        && data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80
+        && data.platform in ['android', 'ios', 'windows']
+        && data.tokenHash is string && data.tokenHash.size() == 64 && data.tokenHash.matches('^[a-f0-9]{64}$')
+        && data.status in ['active', 'consumed', 'expired', 'revoked']
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTunnelStatus(data, userId, statusId) {
+      return data.id == statusId
+        && data.userId == userId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isValidId(data.routerId)
+        && data.state in ['disconnected', 'connecting', 'connected', 'reconnecting', 'error']
+        && data.reportedSource in ['web_console', 'android_native', 'ios_native', 'windows_native']
+        && (data.reportedSource != 'web_console' || data.state != 'connected')
+        && data.lastError is string && data.lastError.size() <= 240
+        && data.connectionLocation is string && data.connectionLocation.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, userId, logId) {
+      return data.id == logId
+        && data.userId == userId
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
+        && data.targetType in ['account', 'router', 'device', 'pairing_token', 'settings', 'telecom']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- /users/{userId} (PII Isolated, Owner-Only) ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerifiedOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().keys().hasAll([
+          'userId', 'displayName', 'email', 'plan', 'autoConnect', 'killSwitch',
+          'dnsPreset', 'customDns', 'tunnelMode', 'reconnectIntervalSec', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'userId', 'displayName', 'email', 'plan', 'autoConnect', 'killSwitch',
+          'dnsPreset', 'customDns', 'tunnelMode', 'reconnectIntervalSec', 'createdAt', 'updatedAt'
+        ])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().plan == 'personal_free';
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && isVerifiedOwner(userId)
+        && incoming().userId == existing().userId
+        && incoming().email == existing().email
+        && incoming().plan == existing().plan
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'autoConnect', 'killSwitch', 'dnsPreset', 'customDns',
+          'tunnelMode', 'reconnectIntervalSec', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      // ---------- /users/{userId}/routers/{routerId} ----------
+      match /routers/{routerId} {
+        allow get: if isValidId(userId) && isValidId(routerId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(routerId)
+          && isVerifiedOwner(userId)
+          && isValidHomeRouter(incoming(), userId, routerId)
+          && incoming().keys().hasAll([
+            'id', 'userId', 'name', 'vendor', 'model', 'firmware', 'firmwareCompatible',
+            'cpuArch', 'ramMb', 'supportsWireGuard', 'supportsFirewall', 'supportsPortForward',
+            'cgnatStatus', 'natTraversalMode', 'gatewayType', 'wireGuardPublicKey',
+            'listenPort', 'endpointHost', 'setupStatus', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'userId', 'name', 'vendor', 'model', 'firmware', 'firmwareCompatible',
+            'cpuArch', 'ramMb', 'supportsWireGuard', 'supportsFirewall', 'supportsPortForward',
+            'cgnatStatus', 'natTraversalMode', 'gatewayType', 'wireGuardPublicKey',
+            'listenPort', 'endpointHost', 'setupStatus', 'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId)
+          && isValidId(routerId)
+          && isValidHomeRouter(incoming(), userId, routerId)
+          && isVerifiedOwner(userId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'vendor', 'model', 'firmware', 'firmwareCompatible', 'cpuArch',
+              'ramMb', 'supportsWireGuard', 'supportsFirewall', 'supportsPortForward',
+              'cgnatStatus', 'natTraversalMode', 'gatewayType', 'wireGuardPublicKey',
+              'listenPort', 'endpointHost', 'setupStatus', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isValidId(userId) && isValidId(routerId) && isVerifiedOwner(userId);
+      }
+
+      // ---------- /users/{userId}/devices/{deviceId} ----------
+      match /devices/{deviceId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(deviceId)
+          && isVerifiedOwner(userId)
+          && isValidClientDevice(incoming(), userId, deviceId)
+          && incoming().keys().hasAll([
+            'id', 'userId', 'routerId', 'name', 'platform', 'publicKey',
+            'assignedTunnelIp', 'status', 'lastActiveAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'userId', 'routerId', 'name', 'platform', 'publicKey',
+            'assignedTunnelIp', 'status', 'lastActiveAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().lastActiveAt == request.time
+          && routerExists(userId, incoming().routerId);
+
+        allow update: if isValidId(userId)
+          && isValidId(deviceId)
+          && isValidClientDevice(incoming(), userId, deviceId)
+          && isVerifiedOwner(userId)
+          && existing().status != 'revoked'
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().routerId == existing().routerId
+          && incoming().publicKey == existing().publicKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])) ||
+            (incoming().status == 'revoked' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+
+        allow delete: if isValidId(userId) && isValidId(deviceId) && isVerifiedOwner(userId);
+      }
+
+      // ---------- /users/{userId}/pairingTokens/{tokenId} ----------
+      match /pairingTokens/{tokenId} {
+        allow get: if isValidId(userId) && isValidId(tokenId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(tokenId)
+          && isVerifiedOwner(userId)
+          && isValidPairingToken(incoming(), userId, tokenId)
+          && incoming().keys().hasAll([
+            'id', 'userId', 'routerId', 'deviceName', 'platform', 'tokenHash',
+            'status', 'expiresAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'userId', 'routerId', 'deviceName', 'platform', 'tokenHash',
+            'status', 'expiresAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().status == 'active'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && incoming().expiresAt > request.time
+          && routerExists(userId, incoming().routerId);
+
+        allow update: if isValidId(userId)
+          && isValidId(tokenId)
+          && isValidPairingToken(incoming(), userId, tokenId)
+          && isVerifiedOwner(userId)
+          && existing().status == 'active'
+          && incoming().status in ['consumed', 'expired', 'revoked']
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().routerId == existing().routerId
+          && incoming().tokenHash == existing().tokenHash
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // ---------- /users/{userId}/tunnelStatuses/{statusId} ----------
+      match /tunnelStatuses/{statusId} {
+        allow get: if isValidId(userId) && isValidId(statusId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(statusId)
+          && isVerifiedOwner(userId)
+          && isValidTunnelStatus(incoming(), userId, statusId)
+          && incoming().keys().hasAll([
+            'id', 'userId', 'routerId', 'state', 'reportedSource',
+            'lastError', 'connectionLocation', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'userId', 'routerId', 'state', 'reportedSource',
+            'lastError', 'connectionLocation', 'updatedAt'
+          ])
+          && incoming().updatedAt == request.time
+          && routerExists(userId, incoming().routerId);
+
+        allow update: if isValidId(userId)
+          && isValidId(statusId)
+          && isValidTunnelStatus(incoming(), userId, statusId)
+          && isVerifiedOwner(userId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().routerId == existing().routerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'state', 'reportedSource', 'lastError', 'connectionLocation', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      // ---------- /users/{userId}/auditLogs/{logId} (Append-Only) ----------
+      match /auditLogs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(logId)
+          && isVerifiedOwner(userId)
+          && isValidAuditLog(incoming(), userId, logId)
+          && incoming().keys().hasAll([
+            'id', 'userId', 'action', 'targetType', 'targetId', 'summary', 'createdAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'userId', 'action', 'targetType', 'targetId', 'summary', 'createdAt'
+          ])
+          && incoming().createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

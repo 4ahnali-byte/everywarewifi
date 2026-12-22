@@ -1,0 +1,482 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and VPN client preferences isolated per authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this profile."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "User email address (PII, owner-only)."
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["personal_free", "home_plus"],
+          "description": "Current subscription tier metadata."
+        },
+        "autoConnect": {
+          "type": "boolean",
+          "description": "Automatically initiate VPN tunnel on untrusted networks where native OS supports it."
+        },
+        "killSwitch": {
+          "type": "boolean",
+          "description": "Block traffic outside the VPN tunnel where supported by OS."
+        },
+        "dnsPreset": {
+          "type": "string",
+          "enum": ["home_router", "cloudflare", "quad9", "custom"],
+          "description": "Selected DNS resolver strategy."
+        },
+        "customDns": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "description": "Optional custom DNS IP address."
+        },
+        "tunnelMode": {
+          "type": "string",
+          "enum": ["full_tunnel", "split_tunnel"],
+          "description": "Full tunnel routes all traffic through home broadband; split tunnel routes selected subnets."
+        },
+        "reconnectIntervalSec": {
+          "type": "integer",
+          "description": "Seconds between reconnection attempts (5 to 300)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "email",
+        "plan",
+        "autoConnect",
+        "killSwitch",
+        "dnsPreset",
+        "customDns",
+        "tunnelMode",
+        "reconnectIntervalSec",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HomeRouter": {
+      "title": "HomeRouter",
+      "description": "Metadata for the user's own OpenWrt router or dedicated Linux WireGuard gateway. Never stores private keys.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "vendor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "firmware": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "firmwareCompatible": {
+          "type": "boolean"
+        },
+        "cpuArch": {
+          "type": "string",
+          "enum": ["arm64", "armv7", "x86_64", "mipsel", "mips", "unknown"]
+        },
+        "ramMb": {
+          "type": "integer"
+        },
+        "supportsWireGuard": {
+          "type": "boolean"
+        },
+        "supportsFirewall": {
+          "type": "boolean"
+        },
+        "supportsPortForward": {
+          "type": "boolean"
+        },
+        "cgnatStatus": {
+          "type": "string",
+          "enum": ["public_ip", "cgnat_detected", "private_ip", "unknown"]
+        },
+        "natTraversalMode": {
+          "type": "string",
+          "enum": ["direct", "relay_required", "unverified"]
+        },
+        "gatewayType": {
+          "type": "string",
+          "enum": ["openwrt_router", "dedicated_linux_gateway"]
+        },
+        "wireGuardPublicKey": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "listenPort": {
+          "type": "integer"
+        },
+        "endpointHost": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "setupStatus": {
+          "type": "string",
+          "enum": ["draft", "compatibility_checked", "configured", "pairing_ready", "verified"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "name",
+        "vendor",
+        "model",
+        "firmware",
+        "firmwareCompatible",
+        "cpuArch",
+        "ramMb",
+        "supportsWireGuard",
+        "supportsFirewall",
+        "supportsPortForward",
+        "cgnatStatus",
+        "natTraversalMode",
+        "gatewayType",
+        "wireGuardPublicKey",
+        "listenPort",
+        "endpointHost",
+        "setupStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ClientDevice": {
+      "title": "ClientDevice",
+      "description": "Registered personal client device public key and metadata. Private keys remain strictly on the device.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "routerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "windows"]
+        },
+        "publicKey": {
+          "type": "string",
+          "minLength": 44,
+          "maxLength": 44,
+          "pattern": "^[A-Za-z0-9+/]{43}=$"
+        },
+        "assignedTunnelIp": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active", "revoked"]
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "routerId",
+        "name",
+        "platform",
+        "publicKey",
+        "assignedTunnelIp",
+        "status",
+        "lastActiveAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PairingToken": {
+      "title": "PairingToken",
+      "description": "Expiring single-use pairing token metadata (stores SHA-256 hash only).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "routerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["android", "ios", "windows"]
+        },
+        "tokenHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "consumed", "expired", "revoked"]
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "routerId",
+        "deviceName",
+        "platform",
+        "tokenHash",
+        "status",
+        "expiresAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TunnelStatus": {
+      "title": "TunnelStatus",
+      "description": "Reported VPN tunnel connection status from native OS bridges.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "routerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "state": {
+          "type": "string",
+          "enum": ["disconnected", "connecting", "connected", "reconnecting", "error"]
+        },
+        "reportedSource": {
+          "type": "string",
+          "enum": ["web_console", "android_native", "ios_native", "windows_native"]
+        },
+        "lastError": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "connectionLocation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "routerId",
+        "state",
+        "reportedSource",
+        "lastError",
+        "connectionLocation",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security audit event log per user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["account", "router", "device", "pairing_token", "settings", "telecom"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "action",
+        "targetType",
+        "targetId",
+        "summary",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and VPN preferences."
+    },
+    "/users/{userId}/routers/{routerId}": {
+      "schema": { "$ref": "#/entities/HomeRouter" },
+      "description": "User's private home router or dedicated Linux gateway metadata."
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/ClientDevice" },
+      "description": "User's registered remote client device public keys."
+    },
+    "/users/{userId}/pairingTokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/PairingToken" },
+      "description": "Expiring single-use device pairing token hashes."
+    },
+    "/users/{userId}/tunnelStatuses/{statusId}": {
+      "schema": { "$ref": "#/entities/TunnelStatus" },
+      "description": "Reported OS tunnel states."
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only security audit trail."
+    }
+  }
+}

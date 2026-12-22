@@ -1,0 +1,9 @@
+name = "wifi-everywhere-api"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "REPLACE_WITH_FIREBASE_PROJECT_ID"
+TELECOM_BOOTSTRAP_ENABLED = "false"
+WIREGUARD_RELAY_HOST = ""
+ALLOWED_ORIGINS = ""
